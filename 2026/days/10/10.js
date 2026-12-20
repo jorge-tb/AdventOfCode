@@ -1,4 +1,4 @@
-import fs from 'fs';
+import fs, { read } from 'fs';
 import { isNativeError } from 'util/types';
 
 const TIME_CRYSTAL_SYMBOL = '#';
@@ -15,7 +15,9 @@ const MOVES = {
 
 /**
  * @typedef {{ x: number, y: number}} Coordinate
- * @typedef {{ pos: Coordinate, actions: string }} Candidate
+ * @typedef {{ pos: Coordinate, actions: string[] }} Candidate
+ * @typedef {{ pos: Coordinate[], actions: string[] }} CandidateV2
+ * @typedef {{ pos: Coordinate, actions: string[] }} CandidateV3
  * @typedef {string[]} Region
  */
 
@@ -58,11 +60,24 @@ function _textToRegions(text) {
 
 const toKey = (object) => JSON.stringify(object);
 
+const toKey_v2 = (positions) => {
+    const ordered = [...positions].sort((p1, p2) => p1.x - p2.x || p1.y - p2.y);
+    return JSON.stringify(ordered);
+}
+
 // Move functions.
 const leftMove = (position) => ({ x: position.x, y: position.y - 1 });
 const rightMove = (position) => ({ x: position.x, y: position.y + 1 });
 const upMove = (position) => ({ x: position.x - 1, y: position.y });
 const downMove = (position) => ({ x: position.x + 1, y: position.y });
+
+// Mapping utility constant between Actions and Move functions.
+const actionToFunction = {
+    [MOVES.LEFT]: leftMove,
+    [MOVES.RIGHT]: rightMove,
+    [MOVES.UP]: upMove,
+    [MOVES.DOWN]: downMove
+};
 
 // Cell type functions.
 const isPath = (region, position) => region[position.x][position.y] == PATH_SYMBOL;
@@ -107,12 +122,133 @@ function moves(region, candidate) {
 }
 
 /**
+ * Generates all valid positions in certain region from the specified origin positions.
+ * @param {Region} region
+ * @param {CandidateV2} candidate
+ * @returns {CandidateV2[]}
+ */
+function moves_v2(region, candidate) {
+    const validMoves = [];
+    const moveFunctions = [leftMove, rightMove, upMove, downMove];
+    const actions = [MOVES.LEFT, MOVES.RIGHT, MOVES.UP, MOVES.DOWN];
+    moveFunctions.forEach((f, i) => {
+        validMoves.push({
+            pos: candidate.pos.map((p, j) => tryMove_v2(region, p, actions[i], candidate.pos.toSpliced(j, 1)) ? f(p) : p),
+            actions: [...candidate.actions, actions[i]]
+        });
+    });
+    return validMoves;
+}
+
+/**
+ * 
+ * @param {Region} region 
+ * @param {Candidate} candidate
+ * @param {{Candidate[]}}
+ */
+function moves_v2_(region, candidate, positions) {
+    const validMoves = [];
+    const moveFunctions = [leftMove, rightMove, upMove, downMove];
+    const actions = [MOVES.LEFT, MOVES.RIGHT, MOVES.UP, MOVES.DOWN];
+    let state = applyActions(region, positions, candidate.actions);
+    moveFunctions.forEach((f, i) => {
+        validMoves.push({
+            pos: tryMove_v2(region, candidate.pos, actions[i], state.toSpliced(0, 1)) ? f(candidate.pos) : candidate.pos,
+            actions: [...candidate.actions, actions[i]]
+        });
+    });
+    return validMoves;
+}
+
+function applyActions(region, positions, actions) {
+    let nextState = positions;
+    actions.forEach(a => {
+        nextState = nextState.map((p, i) => tryMove_v2(region, p, a, nextState.toSpliced(i, 1)) ? actionToFunction[a](p) : p);
+    });
+    return nextState;
+}
+
+
+
+/**
+ * 
+ * @param {Region} region 
+ * @param {CandidateV2} candidate
+ * @param {Coordinate[]}
+ * @returns {CandidateV2[]}
+ */
+function moves_v3(region, candidate, destinations) {
+    const notInShelters = candidate.pos.filter(p => !isShelter(region, p));
+    if (!notInShelters.length) return []
+
+    const candidates = []
+    notInShelters.forEach(p => {
+        console.log('candidate:', candidate);
+        const actionsMatrix = destinations.map(d => {
+            try {
+                return findShortestPath(region, p, d).actions
+            } catch {
+                return []
+            }
+        });
+
+        actionsMatrix.forEach(actionList => {
+            if (actionList.length > 0)
+                candidates.push({ pos: broadcast(region, candidate.pos, actionList), actions: [...candidate.actions, ...actionList ]})
+        });
+    });
+    return candidates;
+}
+
+/**
+ * 
+ * @param {Coordinate[]} positions 
+ * @param {string[]} actions
+ * @param {Coordinate[]}
+ */
+function broadcast(region, positions, actions) {
+    const copy = positions.map(p => ({ x: p.x, y: p.y }));
+
+    let result = copy;
+    actions.forEach(a => {
+        result = result.map(p => tryMove(region, actionToFunction[a](p)) ? actionToFunction[a](p) : p);
+    });
+    return result;
+}
+
+/**
  * Validates a position.
  * @param {Region} region 
  * @param {Coordinate} position 
  */
 function tryMove(region, position) {
-    return isPath(region, position) || isShelter(region, position);
+    return isPath(region, position) || isShelter(region, position) || isRobot(region, position);
+}
+
+/**
+ * @param {Coordinate} position 
+ * @param {Coordinate[]} others 
+ * @returns {number}
+ */
+function collision(position, others) {
+    return others.findIndex(p => p.x == position.x && p.y == position.y);
+}
+
+/**
+ * Validates a position taking into account collision effect.
+ * @param {Region} region 
+ * @param {Coordinate} position 
+ * @param {string} action
+ * @param {Coordinate[]} others 
+ */
+function tryMove_v2(region, position, action, others) {
+    const nextPosition = actionToFunction[action](position);
+    if (tryMove(region, nextPosition)) {
+        const coliderIdx = collision(nextPosition, others);
+        if (coliderIdx < 0) return true;
+        return tryMove_v2(region, others[coliderIdx], action, [...others.toSpliced(coliderIdx, 1), position]);
+    }
+    return false;
 }
 
 /**
@@ -136,72 +272,6 @@ function find(region, symbol) {
     return coordinates;
 }
 
-// Note: 'findShortestPath' has enough performance to compute any path between robots and shelters.
-// The idea is to compute all them obtaining a total ROBOTS x SHELTERS solutions and then combine them
-// to figure out wich is the most efficient combination.
-// Input: [[r1_solutions],[r2_solutions], ...[rk_solutions]] (length=k) considering there're K robots and shelters.
-
-// Note: I should collapse options when they're the same... that's the only way to face 12!
-
-/**
- * 
- * @param {number[][]} solutions 
- */
-function findBestCombination(solutions) {
-    let candidates = [{ visitedShelters: [], cost: 0 }];
-    let done = false;
-    let current, children;
-    while (candidates.length > 0 && !done) {
-        current = candidates.shift();
-        children = combine(solutions, current);
-        if (!children.length) {
-            done = true;
-        } else {
-            candidates = candidates.concat(children);
-        }
-        candidates.sort((c1, c2) => c1.cost - c2.cost);
-    }
-
-    if (done)
-        return current;
-    else
-        throw new Error('Not solved');
-}
-
-function findBestCombination_v2(solutions) {
-    const compacted = collapse(solutions);
-    let candidates = [{ visitedValues: [], cost: 0 }];
-    let current, children;
-    let done = false;
-    while (candidates.length > 0 && !done) {
-        current = candidates.shift();
-        children = combine
-    }
-
-}
-
-function collapse(solutions) {
-    const map = new Map();
-    for (let i = 0; i < solutions.length; i++) {
-        if (map.has(i)) {
-
-        } else {}
-    }
-}
-
-function combine(solutions, candidate) {
-    if (solutions.length == candidate.visitedShelters.length)
-        return [];
-
-    let combinations = solutions[candidate.visitedShelters.length].map((s, i) => {
-        if (candidate.visitedShelters.includes(i))
-            return null;
-        else
-            return { visitedShelters: [...candidate.visitedShelters, i], cost: candidate.cost + s }
-    });
-    return combinations.filter(c => c);
-}
-
 /**
  * Greedy BFS to obtain shortest connection between two points.
  * @param {Region} region 
@@ -218,7 +288,7 @@ function findShortestPath(region, origin, dest) {
     while (candidates.length > 0 && !done) {
         current = candidates.pop();
         children = moves(region, current);
-        if (!children.length && isShelter(region, current.pos))
+        if (current.pos.x == dest.x && current.pos.y == dest.y)
             done = true;
         else {
             // Discard already generated candidates.
@@ -226,11 +296,104 @@ function findShortestPath(region, origin, dest) {
             // Cache new candidates.
             children.forEach(c => candidateSet.add(toKey(c.pos)));
             // Add priority.
-            children.forEach(c => c.priority = smartDistance(region, c.pos, dest));
+            //children.forEach(c => c.priority = smartDistance(region, c.pos, dest));
+            children.forEach(c => c.priority = c.actions.length);
             // Concat prioritized new candidates.
             candidates = candidates.concat(children);
         }
         // Sort by priority.
+        candidates.sort((c1, c2) => c2.priority - c1.priority);
+    }
+
+    if (done)
+        return current;
+    else
+        throw new Error('not solved');
+}
+
+/**
+ * Greedy BFS to obtain shortest connection between two point arrays (mode: broadcast).
+ * @param {Region} region 
+ * @param {Coordinate[]} origin 
+ * @param {Coordinate[]} destinations
+ * @returns {CandidateV2}
+ */
+function findShortestPath_v2(region, origins) {
+    const costMap = new Map();
+    const candidatesMap = new Map();
+    const shelters = find(region, SHELTER_SYMBOL);
+
+    const nextPriorityTarget = (map) => {
+        if (![...map.keys()].length)
+            return Infinity;
+        const target = Math.min(...map.keys());
+        if (!map.get(target).length) {
+            map.delete(target);
+            return nextPriorityTarget(map);
+        }
+        return target;
+    }
+
+    let done = false;
+    let current, children;
+    let candidate0 = { pos: origins, actions: [], priority: smartDistance_v2_(region, origins, shelters) };
+    candidatesMap.set(candidate0.priority, [candidate0]);
+    let targetPriority = nextPriorityTarget(candidatesMap);
+    while ([...candidatesMap.values()].some(l => l.length > 0) && !done) {
+        targetPriority = nextPriorityTarget(candidatesMap);
+        current = candidatesMap.get(targetPriority).pop();
+        children = moves_v2(region, current);
+        if (current.pos.every(p => isShelter(region, p)))
+            done = true;
+        else {
+            // Filter those candidates that repeat position with more actions
+            children = children.filter(c => {
+                if (costMap.has(toKey_v2(c.pos)))
+                    return c.actions.length < costMap.get(toKey_v2(c.pos));
+                return true;
+            });
+            // Registry cost on position
+            children.forEach(c => costMap.set(toKey_v2(c.pos), c.actions.length));
+            // Add priority.
+            children.forEach(c => c.priority = smartDistance_v2_(region, c.pos, shelters) + c.actions.length); // c.actions.length
+
+            // Register children in candidatesMap based on their priority
+            children.forEach(c => {
+                if (candidatesMap.has(c.priority)) {
+                    candidatesMap.get(c.priority).push(c);
+                } else {
+                    candidatesMap.set(c.priority, [c]);
+                }
+            });
+        }
+    }
+
+    if (done)
+        return current;
+    else
+        throw new Error('not solved');
+}
+
+/**
+ * 
+ * @param {Region} region 
+ * @param {Coordinate[]} origins 
+ * @param {Coordinate[]} destinations 
+ * @returns {CandidateV2}
+ */
+function findShortestPath_v3(region, origins, destinations) {
+    let candidates = [{ pos: origins, actions: [] }];
+    let done = false;
+    let current, children;
+    while (candidates.length > 0 && !done) {
+        current = candidates.pop();
+        children = moves_v3(region, current, destinations);
+        if (current.pos.every((p, i) => p.x == destinations[i].x && p.y == destinations[i].y))
+            done = true;
+        else {
+            children.forEach(c => c.priority = c.actions.length);
+            candidates = candidates.concat(children);
+        }
         candidates.sort((c1, c2) => c2.priority - c1.priority);
     }
 
@@ -258,6 +421,40 @@ function smartDistance(region, origin, dest) {
             if (isLateral(prevPos, nextPos)) distance += 2 * closestPathDistance(region, nextPos, 'lateral');
             if (isVertical(prevPos, nextPos)) distance += 2 * closestPathDistance(region, nextPos, 'vertical');
         }
+        return distance;
+    }, 0);
+}
+
+/**
+ * Computes an approximate distance between two point arrays in the specified region.
+ * @param {Region} region 
+ * @param {Coordinate[]} origins 
+ * @param {Coordinate[]} destinations 
+ */
+function smartDistance_v2(region, origins, destinations) {
+    return origins.reduce((distance, p) => {
+        distance += Math.min(...destinations.map(d => smartDistance(region, p, d)));
+        return distance;
+    }, 0);
+}
+
+function smartDistance_v2_(region, origins, destinations) {
+    const minDistances = [];
+    origins.forEach(p => {
+        minDistances.push(Math.min(...destinations.map(d => manhattan(p, d)))); // smartDistance
+    });
+    return Math.max(...minDistances);
+}
+
+/**
+ * Computes an approximate distance between two point arrays in the specified region.
+ * @param {Region} region 
+ * @param {Coordinate[]} origins 
+ * @param {Coordinate[]} destinations 
+ */
+function straightDistance_v2(region, origins, destinations) {
+    return origins.reduce((distance, p) => {
+        distance += Math.min(...destinations.map(d => straightPath(region, p, d).length));
         return distance;
     }, 0);
 }
@@ -341,6 +538,22 @@ function manhattan(origin, dest) {
     return Math.abs(origin.x - dest.x) + Math.abs(origin.y - dest.y);
 }
 
+/**
+ * 
+ * @param {Region} region 
+ * @param {Coordinate[]} positions 
+ */
+function show(region, positions) {
+    const copy = [...region.map(r => r.split(''))];
+    positions.forEach(p => {
+        if (isShelter(region, p))
+            copy[p.x][p.y] = 'Y';
+        else
+            copy[p.x][p.y] = 'X';
+    });
+    console.log(copy.map(r => r.join(''))); 
+}
+
 function answer_part1() {
     // const regions = readExample();
     const regions = readInput();
@@ -349,37 +562,55 @@ function answer_part1() {
         console.log('region:', r);
         const robots = find(r, ROBOT_SYMBOL);
         const shelters = find(r, SHELTER_SYMBOL);
-        const solutions = robots.map(robotPos => 
-            shelters.map(s => findShortestPath(r, robotPos, s).actions.length));
+        let solutions = robots.map(robotPos => 
+            shelters.map(s => {
+                try {
+                    return findShortestPath(r, robotPos, s).actions.length;
+                } catch {
+                    return Infinity;
+                }
+            }));
+            
         // Note: every robot is at same distance of the rest of shelters.
-        const sum0 = solutions.reduce((sum, s) => {
-            return sum + s[0];
-        }, 0);
-        costs.push(sum0);
+        let min = Infinity;
+        let sum = 0;
+        for (let j = 0; j < solutions.length; j++) {
+            for (let i = 0; i < solutions.length; i++) {
+                if (solutions[i][j] < min)
+                    min = solutions[i][j];
+            }
+            sum += min;
+            min = Infinity;
+        }
+        costs.push(sum);
     });
 
     const answer = costs.reduce((prev, c) => {
         return prev *= c
     }, 1);
-    console.log('Answer:', answer);
+    console.log('[Part 1] Answer:', answer);
 }
 
-answer_part1();
+function answer_part2() {
+    // const regions = readExample();
+    const regions = readInput();
+    const costs = [];
+    regions.forEach(r => {
+        console.log('region:', r);
+        const robots = find(r, ROBOT_SYMBOL);
+        const solution = findShortestPath_v2(r, robots);
+        costs.push(solution.actions.length);
+        console.log('actions:', solution.actions);
+    });
 
-// const regions = readExample();
-// const first = regions[0];
-// console.log(regions);
-// const robots = find(first, ROBOT_SYMBOL);
-// const shelters = find(first, SHELTER_SYMBOL);
-// console.log('robots:', robots);
-// console.log('shelters:', shelters);
-// const path_0_0 = findShortestPath(first, robots[0], shelters[0]);
-// console.log(path_0_0);
+    const answer = costs.reduce((prev, c) => {
+        return prev *= c;
+    }, 1);
+    console.log('[Part 2] Answer:', answer);
 
-// for (let i = 0; i < robots.length; i++) {
-//     console.log(`robot ${i}`);
-//     shelters.forEach((s, idx) => {
-//         const solution = findShortestPath(first, robots[i], s);
-//         console.log(`path to shelter ${idx} ->`, solution.actions.length);
-//     });
-// }
+}
+
+// answer_part1();
+
+answer_part2();
+
