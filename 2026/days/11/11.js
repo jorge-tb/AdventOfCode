@@ -59,8 +59,3 @@ function answer_part1() {
 }
 
 answer_part1();
-
-'..'.substring()
-// acc = -100
-// f2(10)
-// console.log(acc);
