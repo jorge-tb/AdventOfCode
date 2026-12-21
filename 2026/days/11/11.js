@@ -23,9 +23,16 @@ const c2 = (y) => acc > y;
 
 const NUM_REGEX = /[+-]?\d+/g;
 
+function readExample() {
+    return fs.readFileSync('./example.txt', { encoding: 'utf-8' });
+}
+
+function readInput() {
+    return fs.readFileSync('./input.txt', { encoding: 'utf-8' });
+}
+
 function answer_part1() {
-    const text = fs.readFileSync('./input.txt', { encoding: 'utf-8' });
-    // const text = fs.readFileSync('./example.txt', { encoding: 'utf-8' });
+    const text = readInput();
     console.log(text);
 
     const commands = [];
@@ -58,4 +65,93 @@ function answer_part1() {
     console.log('Answer [Part 1]:', acc);
 }
 
-answer_part1();
+// answer_part1();
+
+
+class Candidate {
+    constructor(values, conditions) {
+        this.values = values ?? [];
+        this.conditions = conditions ?? [];
+    }
+
+    inherit() {
+        return new Candidate([...this.values], [...this.conditions]);
+    }
+
+    getAdder(values) {
+        return (acc) => values.reduce((total, v) => {
+            if (v.type == OP_TYPE.SUM)
+                return total + v.value;
+            else if (v.type == OP_TYPE.ACC_SUBSTRACT)
+                return v.value - total;
+        }, acc);
+    }
+}
+
+const OP_TYPE = {
+    SUM: 1,
+    ACC_SUBSTRACT: 2
+}
+
+function answer_part2() {
+    // const text = readExample();
+    const text = readInput();
+    let candidates = [new Candidate()];
+    let news = [];
+    text
+        .split(/\r?\n/)
+        .forEach(line => {
+            const matches = [...line.matchAll(NUM_REGEX)];
+            const value = Number(matches[0][0]);
+            const condValue = matches.length == 2 ? Number(matches[1][0]) : undefined;
+            const isSum = () => [...line.substring(0, matches[0].index).matchAll(/acc/g)].length == 2;
+            candidates.forEach(c => {
+                let candidate1, candidate2;
+                let posCond, negCond;
+
+                candidate1 = c.inherit();
+                let adder = c.getAdder(c.values);
+
+                if (condValue !== undefined) {
+                    candidate2 = c.inherit();
+                    if (line.includes('<')) {
+                        posCond = (acc) => adder(acc) < condValue;
+                        negCond = (acc) => adder(acc) >= condValue;
+                        candidate2.conditions.push(posCond);
+                        candidate1.conditions.push(negCond);
+                    }
+                    else {
+                        posCond = (acc) => adder(acc) > condValue;
+                        negCond = (acc) => adder(acc) <= condValue;
+                        candidate2.conditions.push(posCond);
+                        candidate1.conditions.push(negCond);
+                    }
+                    isSum() ? candidate2.values.push({ value, type: OP_TYPE.SUM}) : candidate2.values.push({ value, type: OP_TYPE.ACC_SUBSTRACT });
+                } else {
+                    isSum() ? candidate1.values.push({ value, type: OP_TYPE.SUM }) : candidate1.values.push({ value, type: OP_TYPE.ACC_SUBSTRACT });
+                }
+
+                news.push(candidate1);
+                if (candidate2) news.push(candidate2);
+            });
+            candidates = news;
+            news = [];
+        });
+
+    const solutions = [];
+    const goal = 2026;
+    let acc;
+    candidates.forEach(c => {
+        if (c.getAdder(c.values)(0) - c.getAdder(c.values)(1) == -1)
+            acc = goal - c.getAdder(c.values)(0);
+        else
+            acc = c.getAdder(c.values)(0) - goal;
+
+        if (c.conditions.every(cond => cond(acc)))
+            solutions.push(acc); 
+    });
+
+    console.log(`Answer [Part 2]: ${solutions} | Total: ${solutions.length}`);
+}
+
+answer_part2();
