@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { compact } from './utils.js';
 
 class Command {
     constructor(f, c) {
@@ -220,22 +221,23 @@ function answer_part2_v2() {
 
 
 function answer_part2_v3() {
-    // const text = readExample();
-    const text = readInput();
-    let candidates = [{ range: [2026, 2026] }];
-    let news = [];
+    const text = readExample();
+    // const text = readInput();
+    let candidates_v2 = [];
+    let candidates_v2_prev = [2026, 2026];
     text
         .split(/\r?\n/)
         .reverse()
-        .forEach(line => {
+        .forEach((line, i) => {
             console.log(line);
             const matches = [...line.matchAll(NUM_REGEX)];
             const value = Number(matches[0][0]);
             const condValue = matches.length == 2 ? Number(matches[1][0]) : undefined;
             const isSum = [...line.substring(0, matches[0].index).matchAll(/acc/g)].length == 2;
             const isUpperLimit = (line) => (line.includes('>') && !isSum) || (line.includes('<') && isSum);
-            // console.log('candidates length:', candidates.length);
-            candidates.forEach((c, i) => {
+
+            for (let i = 0; i < candidates_v2_prev.length; i += 2) {
+                const c = { range: [candidates_v2_prev[i], candidates_v2_prev[i + 1]] };
                 if (condValue === undefined) {
                     if (isSum) {
                         c.range[0] = c.range[0] - value;
@@ -245,7 +247,7 @@ function answer_part2_v3() {
                         c.range[1] = value - c.range[1];
                     }
                     c.range.sort((l1, l2) => l1 - l2);
-                    news.push({ range: [...c.range] });
+                    compact(candidates_v2, c.range);
                 }
 
                 if (condValue !== undefined) {
@@ -283,40 +285,47 @@ function answer_part2_v3() {
 
                     // 4. Check if current solution intersects.
                     if (imageRange[0] <= c.range[0] && c.range[1] <= imageRange[1]) {
-                        // Then it's accept it as the new range candidate.
-                        news.push({ range: candidatePreimageRange }); // preimageRange
+                        // Then impose candidate preimage range.
+                        compact(candidates_v2, candidatePreimageRange);
                     } else if (!(c.range[1] <= imageRange[0] || c.range[0] >= imageRange[1])) {
                         // Then branching is necessary.
-                        // preimageRange: [100, 200]
-                        // candidatePreimageRange: [50, 150]
-                        // output: [100, 200] [50, 99]
-                        if (preimageRange[0] > candidatePreimageRange[0])
-                            news.push({ range: [candidatePreimageRange[0], preimageRange[0] - 1] });
+                        if (preimageRange[0] > candidatePreimageRange[0]) {
+                            compact(candidates_v2, [candidatePreimageRange[0], preimageRange[0] - 1]);
+                        }
 
-                        // preimageRange: [100, 200]
-                        // candidatePreimageRange: [150, 250]
-                        // output: [100, 200] [201, 250]
-                        if (preimageRange[1] < candidatePreimageRange[1])
-                            news.push({ range: [preimageRange[1] + 1, candidatePreimageRange[1]] });
-                        news.push({ range: preimageRange });
+                        if (preimageRange[1] < candidatePreimageRange[1]) {
+                            compact(candidates_v2, [preimageRange[1] + 1, candidatePreimageRange[1]]);
+                        }
+
+                        compact(candidates_v2, preimageRange);
                     }
 
                     // 5. Check if current candidate can still alive
-                    if (c.range[1] < preimageRange[0] || c.range[0] > preimageRange[1])
-                        news.push({ range: [...c.range] });
+                    if (c.range[1] < preimageRange[0] || c.range[0] > preimageRange[1]) {
+                        compact(candidates_v2, c.range);
+                    }
                 }
-                
-            });
-
-            candidates = news;
-            news = [];
-
-            // console.log(candidates);
+            }
+            console.log(`line ${i} | candidates (v2): ${candidates_v2}`);
+            candidates_v2_prev = candidates_v2;
+            candidates_v2 = [];
         });
 
-        console.log(candidates.length);
+        console.log(candidates_v2_prev.length);
+        console.log(candidates_v2_prev);
+        console.log(countSolutions(candidates_v2_prev));
 }
 
-// answer_part2_v2();
+function countSolutions(candidates) {
+    let total = 0;
+    for (let i = 0; i < candidates.length; i += 2) {
+        if (isFinite(candidates[i]) && isFinite(candidates[i + 1])) {
+            total += Math.abs(candidates[i] - candidates[i + 1]) + 1;
+        } else
+            total++;
+    }
+    return total;
+}
 
-answer_part2_v3();
+
+answer_part2_v3()
