@@ -43,16 +43,16 @@ export function compact(list, range) {
     if (lowerIndex == upperIndex) {
         if (lowerIndex == 0) {
             if (range[1] < list[lowerIndex]) {
-                // if (Math.abs(range[1] - list[lowerIndex]) == 1)
-                //     return compact(list, [range[0], list[lowerIndex]]);
+                if (Math.abs(range[1] - list[lowerIndex]) == 1)
+                    return compact(list, [range[0], list[lowerIndex]]);
                 list.unshift(...range);
             } else if (range[1] == list[lowerIndex]) {
                 list[lowerIndex] = range[0];
             }
         } else if (lowerIndex == list.length - 1) {
             if (range[0] > list[lowerIndex]) {
-                // if (Math.abs(range[0] - list[lowerIndex]) == 1)
-                //     return compact(list, [list[lowerIndex], range[1]]);
+                if (Math.abs(range[0] - list[lowerIndex]) == 1)
+                    return compact(list, [list[lowerIndex], range[1]]);
                 list.push(...range);
             } else if (range[0] == list[lowerIndex]) {
                 list[lowerIndex] = range[1];

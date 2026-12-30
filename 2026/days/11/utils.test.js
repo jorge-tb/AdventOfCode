@@ -26,6 +26,22 @@ test('compact()', async (t) => {
         ranges = [100, 200, 300, 400];
     });
 
+    await t.test('bug(1)', () => {
+        const ranges = [1616, 14927];
+        compact(ranges, [592, 1615]);
+        assert.equal(ranges.length, 2);
+        assert.equal(ranges[0], 592);
+        assert.equal(ranges[1], 14927);
+    });
+
+    await t.test('bug(2)', () => {
+        const ranges = [592, 1615];
+        compact(ranges, [1616, 14927]);
+        assert.equal(ranges.length, 2);
+        assert.equal(ranges[0], 592);
+        assert.equal(ranges[1], 14927);
+    });
+
     await t.test('generation from empty list', () => {
         const ranges = [];
         compact(ranges, [100, 200]);
