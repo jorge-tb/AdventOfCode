@@ -159,8 +159,8 @@ function answer_part2() {
 
 // Note: non-scalable algorithm, but my suspicion is that the solution should be found as groups defined by ranges instead of individually.
 function answer_part2_v2() {
-    const text = readExample();
-    // const text = readInput();
+    // const text = readExample();
+    const text = readInput();
     let candidates = [{ require: 2026, lines: [] }];
     let news = [];
     const candidateSet = new Set();
@@ -221,8 +221,8 @@ function answer_part2_v2() {
 
 
 function answer_part2_v3() {
-    const text = readExample();
-    // const text = readInput();
+    // const text = readExample();
+    const text = readInput();
     let candidates_v2 = [];
     let candidates_v2_prev = [2026, 2026];
     text
@@ -287,26 +287,24 @@ function answer_part2_v3() {
                     if (imageRange[0] <= c.range[0] && c.range[1] <= imageRange[1]) {
                         // Then impose candidate preimage range.
                         compact(candidates_v2, candidatePreimageRange);
-                    } else if (!(c.range[1] <= imageRange[0] || c.range[0] >= imageRange[1])) {
+                    } else if (!(c.range[1] < imageRange[0] || c.range[0] > imageRange[1])) {
                         // Then branching is necessary.
-                        if (preimageRange[0] > candidatePreimageRange[0]) {
-                            compact(candidates_v2, [candidatePreimageRange[0], preimageRange[0] - 1]);
-                        }
-
-                        if (preimageRange[1] < candidatePreimageRange[1]) {
-                            compact(candidates_v2, [preimageRange[1] + 1, candidatePreimageRange[1]]);
-                        }
-
-                        compact(candidates_v2, preimageRange);
+                        if (preimageRange[0] > candidatePreimageRange[0] && preimageRange[1] >= candidatePreimageRange[1])
+                            compact(candidates_v2, [preimageRange[0], Math.min(candidatePreimageRange[1], preimageRange[1])]);
+                        if (preimageRange[0] <= candidatePreimageRange[0] && preimageRange[1] < candidatePreimageRange[1])
+                            compact(candidates_v2, [Math.max(preimageRange[0], candidatePreimageRange[0]), preimageRange[1]]);
                     }
 
                     // 5. Check if current candidate can still alive
-                    if (c.range[1] < preimageRange[0] || c.range[0] > preimageRange[1]) {
-                        compact(candidates_v2, c.range);
+                    if (c.range[0] < preimageRange[0] || c.range[1] > preimageRange[1]) {
+                        if (c.range[0] < preimageRange[0])
+                            compact(candidates_v2, [c.range[0], Math.min(...[preimageRange[0] - 1, c.range[1]])]);
+                        if (c.range[1] > preimageRange[1])
+                            compact(candidates_v2, [Math.max(...[preimageRange[1] + 1, c.range[0]]), c.range[1]]);
                     }
                 }
             }
-            console.log(`line ${i} | candidates (v2): ${candidates_v2}`);
+
             candidates_v2_prev = candidates_v2;
             candidates_v2 = [];
         });
